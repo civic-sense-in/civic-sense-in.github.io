@@ -391,10 +391,10 @@
 <script>
   // ========== SUPABASE CONFIG ==========
   // Replace with your project values from https://supabase.com/dashboard
-  const SUPABASE_URL = 'https://upmlijvwbzctaglsrcfu.supabase.co';
-  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVwbWxpanZ3YnpjdGFnbHNyY2Z1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA4MjA1NDcsImV4cCI6MjEwNjM5NjU0N30.-hIK_WXzbbW55WQ5KrWZPiHRQwhpE9850VCHbmr8PcM';
+  const SUPABASE_URL = 'https://ytamzdzgsyiunhjpvyvm.supabase.co';
+  const SUPABASE_ANON_KEY = 'PASTE_YOUR_PUBLISHABLE_KEY';
 
-  const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  var supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
   document.getElementById('toggle-pass').addEventListener('click', () => {
     const input = document.getElementById('password');
@@ -450,30 +450,7 @@
 
       if (authError) throw authError;
 
-      if (authData.user) {
-        // 2. Create business / team record
-        const { error: bizError } = await supabase
-          .from('businesses')
-          .insert({
-            owner_id: authData.user.id,
-            name: business_name,
-            username: business_username,
-            email: company_email
-          });
 
-        if (bizError) throw bizError;
-
-        // 3. Ensure profile exists / is updated (trigger may already create it)
-        await supabase.from('profiles').upsert({
-          id: authData.user.id,
-          username: business_username,
-          first_name: owner_first_name,
-          last_name: owner_last_name,
-          full_name: `${owner_first_name} ${owner_last_name}`,
-          is_business: true,
-          updated_at: new Date().toISOString()
-        });
-      }
 
       showSuccess('Business account created! Redirecting to login…');
       form.reset();

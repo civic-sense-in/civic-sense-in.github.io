@@ -359,10 +359,10 @@
 <script>
   // ========== SUPABASE CONFIG ==========
   // Replace with your project values from https://supabase.com/dashboard → Project Settings → API
-  const SUPABASE_URL = 'https://upmlijvwbzctaglsrcfu.supabase.co';
-  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVwbWxpanZ3YnpjdGFnbHNyY2Z1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA4MjA1NDcsImV4cCI6MjEwNjM5NjU0N30.-hIK_WXzbbW55WQ5KrWZPiHRQwhpE9850VCHbmr8PcM';
+  const SUPABASE_URL = 'https://ytamzdzgsyiunhjpvyvm.supabase.co';
+  const SUPABASE_ANON_KEY = 'PASTE_YOUR_PUBLISHABLE_KEY';
 
-  const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  var supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
   document.getElementById('toggle-pass').addEventListener('click', () => {
     const input = document.getElementById('password');
@@ -428,6 +428,26 @@
     msgEl.className = 'msg success';
     msgEl.textContent = text;
   }
+
+  // Password reset: show a "new password" form when arriving from the email link
+  supabase.auth.onAuthStateChange((event) => {
+    if (event !== 'PASSWORD_RECOVERY') return;
+    document.querySelector('.main').innerHTML = `
+      <h1 class="title">NEW PASSWORD</h1>
+      <form id="reset-form">
+        <input type="password" id="new-pass" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+        <button type="submit" class="submit-btn">SAVE PASSWORD</button>
+      </form>
+      <div id="reset-msg" class="msg"></div>`;
+    document.getElementById('reset-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const out = document.getElementById('reset-msg');
+      const { error } = await supabase.auth.updateUser({ password: document.getElementById('new-pass').value });
+      out.className = 'msg ' + (error ? 'error' : 'success');
+      out.textContent = error ? error.message : 'Password updated. Redirecting…';
+      if (!error) setTimeout(() => { window.location.href = '/social.html'; }, 1200);
+    });
+  });
 </script>
 </body>
 </html>

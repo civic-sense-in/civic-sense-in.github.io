@@ -20,7 +20,7 @@ A social network for everyday good — people upload the good things they did to
 Credentials are already set in all pages:
 
 ```
-URL:  https://upmlijvwbzctaglsrcfu.supabase.co
+URL:  https://ytamzdzgsyiunhjpvyvm.supabase.co
 ```
 
 ### One-time setup in Supabase Dashboard
