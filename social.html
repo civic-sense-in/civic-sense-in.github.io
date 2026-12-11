@@ -522,6 +522,17 @@
     .nav-links { display: none; }
     .sub-tabs { gap: 14px; overflow-x: auto; justify-content: flex-start; padding-left: 16px; }
   }
+  body.light{--dark:#f4f4f6;--card:#fff;--border:#ddd;--muted:#666;background:var(--dark);color:#111}
+  body.light :is(.post-body,.composer textarea,.side-item:hover,.btn-new-post,.btn-contact,.sub-tabs a:hover,.post-actions button:hover){color:#111}
+  body.light .sub-tabs a.active{color:var(--purple)}
+  body.light .composer textarea::placeholder{color:#888}
+  .init{background:var(--green);color:#111;font-weight:800;display:flex;align-items:center;justify-content:center}
+  .post-body a{color:#8f6bff}
+  .poll{display:block;width:100%;text-align:left;margin:0 0 8px}
+  .poll,#modal button,#modal input,#poll input{padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:transparent;color:inherit;font:inherit}
+  #poll input{width:100%;margin-top:8px}
+  #modal{margin:auto;width:min(420px,92vw);max-height:80vh;padding:20px;border-radius:16px;background:var(--card);color:inherit;border:1px solid var(--border)}
+  #modal p{margin:10px 0}#modal a{color:inherit}#modal input{width:100%;margin:10px 0}
 </style>
 </head>
 <body>
@@ -558,7 +569,7 @@
     <!-- LEFT SIDEBAR -->
     <aside class="sidebar">
       <div class="side-title">
-        <span>😊</span> Social Feed
+        <span>😊</span> <span id="view-name">Social Feed</span>
       </div>
 
       <a href="#" class="side-item">
@@ -594,7 +605,9 @@
     <main class="feed">
       <!-- Composer -->
       <div class="composer" id="composer">
-        <textarea id="post-text" placeholder="What's a good thing you did today?" rows="2"></textarea>
+        <textarea id="post-text" maxlength="1000" placeholder="What's a good thing you did today?" rows="2"></textarea>
+        <div id="poll" hidden><input placeholder="Choice 1" maxlength="80"><input placeholder="Choice 2" maxlength="80"><input placeholder="Choice 3 (optional)" maxlength="80"><input placeholder="Choice 4 (optional)" maxlength="80"></div>
+        <input type="file" id="media" accept="image/*" hidden><small id="file-name"></small>
         <div class="composer-actions">
           <div class="composer-icons">
             <button type="button" title="Add people">👤+</button>
@@ -626,254 +639,189 @@
     </aside>
   </div>
 
+<dialog id="modal"><form method="dialog"><button>✕</button></form><h3 id="m-title"></h3><div id="m-body"></div></dialog>
 <script>
-  const SUPABASE_URL = 'https://ytamzdzgsyiunhjpvyvm.supabase.co';
-  const SUPABASE_ANON_KEY = 'sb_publishable_vHzgLGiAb21hfE8x8jXACQ_GH2BGnzP';
-  var supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const SUPABASE_URL = 'https://ytamzdzgsyiunhjpvyvm.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_vHzgLGiAb21hfE8x8jXACQ_GH2BGnzP';
+var supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const text = $('#post-text'), postBtn = $('#post-btn'), list = $('#posts-list'), empty = $('#empty-state');
+let me = null, view = 'explore', tag = '', file = null, posts = [], run = 0;
 
-  const textarea = document.getElementById('post-text');
-  const postBtn = document.getElementById('post-btn');
-  const charCount = document.getElementById('char-count');
-  const postsList = document.getElementById('posts-list');
-  const emptyState = document.getElementById('empty-state');
-  const navAvatar = document.querySelector('.nav-avatar');
-  const MAX = 1000;
-  let currentUser = null;
-  let currentProfile = null;
+const need = () => me || (location.href = '/login.html', false);
+const ok = r => { if (r.error) { alert(r.error.message); throw r.error; } return r.data; };
+const name = p => p?.full_name || p?.username || 'Member';
+function modal(title, html) {
+  $('#m-title').textContent = title; $('#m-body').innerHTML = html;
+  if (!$('#modal').open) $('#modal').showModal();
+}
 
-  function escapeHtml(s) {
-    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  }
+function card(p) {
+  const a = p.author || {}, mine = x => x.some(r => r.user_id === me?.id);
+  const poll = (p.poll_options || []).map((o, i) =>
+    `<button class="poll" data-act="vote" data-i="${i}">${p.poll_votes.some(v => v.user_id === me?.id && v.option === i) ? '✓ ' : ''}${esc(o)} · ${p.poll_votes.filter(v => v.option === i).length}</button>`).join('');
+  const body = esc(p.body).replace(/(^|\s)(#\w+)/g, '$1<a href="#" data-act="tag" data-tag="$2">$2</a>');
+  return `<article class="post" data-id="${p.id}"><div class="post-header">
+    ${a.avatar_url ? `<img class="post-avatar" src="${esc(a.avatar_url)}" alt="">` : `<div class="post-avatar init">${esc(name(a)[0].toUpperCase())}</div>`}
+    <div class="post-meta"><span class="post-name">${esc(name(a))}</span> <span class="badge ${a.is_business ? 'badge-biz">BUSINESS' : 'badge-ok">HELPER'}</span>${a.is_pro ? ' <span class="badge badge-pro">PRO</span>' : ''}
+    <div class="post-handle">@${esc(a.username || 'member')}</div></div><span class="post-time">${new Date(p.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
+    <div class="post-body" style="white-space:pre-wrap">${body}</div>
+    ${p.media_url ? `<div class="post-media"><img src="${esc(p.media_url)}" alt=""></div>` : ''}${poll}
+    <div class="post-actions"><button data-act="like">${mine(p.likes) ? '♥' : '♡'} ${p.likes.length}</button>
+    <button data-act="comments">💬 ${p.comments.length}</button><button data-act="share">↗ Share</button>
+    <button data-act="save">${mine(p.bookmarks) ? '🔖 Saved' : '🔖'}</button>${p.user_id === me?.id ? '<button data-act="del">🗑</button>' : ''}</div></article>`;
+}
 
-  function formatTime(iso) {
-    if (!iso) return 'Just now';
-    const d = new Date(iso);
-    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const day = d.getDate();
-    const suffix = day === 1 || day === 21 || day === 31 ? 'st' : day === 2 || day === 22 ? 'nd' : day === 3 || day === 23 ? 'rd' : 'th';
-    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    return months[d.getMonth()] + ' ' + day + suffix + '<br>' + time;
-  }
+async function load() {
+  const n = ++run, join = view === 'likes' ? ',f:likes!inner(user_id)' : view === 'bookmarks' ? ',f:bookmarks!inner(user_id)' : '';
+  const who = ['helpers', 'business', 'pro'].includes(view);
+  let q = supabase.from('posts').select(`*,author:profiles!posts_user_id_fkey${who ? '!inner' : ''}(username,full_name,avatar_url,is_business,is_pro),likes(user_id),comments(id),bookmarks(user_id),poll_votes(user_id,option)${join}`)
+    .order('created_at', { ascending: false }).limit(50);
+  if (join) q = q.eq('f.user_id', me.id);
+  if (view === 'you') q = q.eq('user_id', me.id);
+  if (view === 'helpers' || view === 'business') q = q.eq('author.is_business', view === 'business');
+  if (view === 'pro') q = q.eq('author.is_pro', true);
+  if (tag) q = q.ilike('body', `%${tag}%`);
+  const linked = location.hash.match(/^#post-(.+)/);
+  if (linked) q = q.eq('id', linked[1]);
+  const { data, error } = await q;
+  if (n !== run) return;
+  posts = data || [];
+  list.innerHTML = posts.map(card).join('');
+  empty.style.display = posts.length ? 'none' : 'block';
+  empty.textContent = error ? 'Could not load posts: ' + error.message : 'Nothing here yet.';
+}
+function show(v, t = '') {
+  if (['you', 'likes', 'bookmarks'].includes(v) && !need()) return;
+  view = v; tag = t; history.replaceState(null, '', location.pathname);
+  $$('.sub-tabs a').forEach(a => a.classList.toggle('active', a.textContent.trim().toLowerCase() === v));
+  $('#view-name').textContent = t || (v === 'explore' ? 'Social Feed' : v[0].toUpperCase() + v.slice(1));
+  load();
+}
 
-  function hideEmpty() {
-    if (emptyState) emptyState.style.display = 'none';
-  }
-  function showEmpty() {
-    if (emptyState) emptyState.style.display = 'block';
-  }
+async function comments(id) {
+  const rows = ok(await supabase.from('comments').select('*,author:profiles!comments_user_id_fkey(username,full_name)').eq('post_id', id).order('created_at'));
+  modal('Comments', rows.map(c => `<p><b>${esc(name(c.author))}</b> ${esc(c.body)}</p>`).join('') +
+    `<form data-form="comment" data-id="${id}"><input name="t" required maxlength="500" placeholder="Write a comment"><button>Send</button></form>`);
+}
+async function notifications() {
+  if (!need()) return;
+  const rows = ok(await supabase.from('notifications').select('*,actor:profiles!notifications_actor_id_fkey(username,full_name)').order('created_at', { ascending: false }).limit(30));
+  const what = { like: 'liked your post', comment: 'commented on your post', mention: 'mentioned you' };
+  modal('Notifications', rows.map(r => `<p>${r.is_read ? '' : '● '}<a href="#post-${r.post_id}" data-act="open"><b>${esc(name(r.actor))}</b> ${what[r.type]}</a></p>`).join('') || '<p>No notifications yet.</p>');
+  await supabase.from('notifications').update({ is_read: true }).eq('is_read', false);
+}
+const settings = () => modal('Settings', me ? '<p><a href="/business-profile.html">Edit profile</a></p><button data-act="theme">Switch theme</button> <button data-act="logout">Log out</button>' : '<p><a href="/login.html">Log in</a></p><button data-act="theme">Switch theme</button>');
+function theme(toggle) {
+  let light = false;
+  try { light = localStorage.theme === 'light'; if (toggle) localStorage.theme = (light = !light) ? 'light' : 'dark'; }
+  catch { if (toggle) light = !document.body.classList.contains('light'); }
+  document.body.classList.toggle('light', light);
+}
 
-  function initials(name) {
-    if (!name) return 'CS';
-    return name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
-  }
+function insert(s) { text.setRangeText(s, text.selectionStart, text.selectionEnd, 'end'); text.focus(); text.oninput(); }
+text.oninput = () => { $('#char-count').textContent = 1000 - text.value.length; postBtn.disabled = !text.value.trim(); };
+$('#media').onchange = e => {
+  const f = e.target.files[0];
+  if (f && f.size > 5e6) { alert('Please choose a file under 5 MB.'); e.target.value = ''; return; }
+  file = f; $('#file-name').textContent = f ? f.name : '';
+};
+const tools = {
+  'Add people': () => insert('@'), 'Hashtag': () => insert('#'),
+  'Emoji': () => modal('Emoji', ['😊','🙌','❤️','🌱','♻️','🤝','🎉','🐶','🍲','📚'].map(e => `<button data-act="emoji">${e}</button>`).join('')),
+  'GIF': () => { $('#media').accept = 'image/gif'; $('#media').click(); },
+  'Image': () => { $('#media').accept = 'image/*'; $('#media').click(); },
+  'Poll': () => { $('#poll').hidden = !$('#poll').hidden; },
+  'Help': () => modal('Help', '<p>Write up to 1000 characters. Use @username to mention someone and #tags to group posts. Add one image or GIF (5 MB max), or a poll with 2–4 choices.</p>')
+};
 
-  function renderPost({ name, handle, body, time, avatar_url, is_business, role }) {
-    const article = document.createElement('article');
-    article.className = 'post';
-    const avatarHtml = avatar_url
-      ? `<img class="post-avatar" src="${escapeHtml(avatar_url)}" alt="">`
-      : `<div class="post-avatar" style="background:var(--green);display:flex;align-items:center;justify-content:center;font-weight:800;color:#111;font-size:0.85rem;">${escapeHtml(initials(name))}</div>`;
-    const badges = is_business ? '<span class="badge badge-biz">BUSINESS</span>' : '<span class="badge badge-ok">HELPER</span>';
-    article.innerHTML = `
-      <div class="post-header">
-        ${avatarHtml}
-        <div class="post-meta">
-          <div class="post-name-row">
-            <span class="post-name">${escapeHtml(name || 'Member')}</span>
-            ${badges}
-            <span class="post-handle">@${escapeHtml(handle || 'user')}</span>
-          </div>
-          ${role ? `<div class="post-role">${escapeHtml(role)}</div>` : ''}
-        </div>
-        <span class="post-time">${time || 'Just now'}</span>
-      </div>
-      <div class="post-body"><p>${escapeHtml(body)}</p></div>
-      <div class="post-actions">
-        <button type="button" class="act-like">♡ 0</button>
-        <button type="button">💬 0</button>
-        <button type="button">↗ Share</button>
-        <button type="button">🔖</button>
-      </div>`;
-    postsList.appendChild(article);
-    hideEmpty();
-  }
-
-  async function loadAuth() {
-    const { data: { session } } = await supabase.auth.getSession();
-    currentUser = session?.user || null;
-    if (currentUser) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', currentUser.id)
-        .maybeSingle();
-      currentProfile = profile;
-      if (navAvatar) {
-        const label = profile?.username || profile?.full_name || currentUser.email || 'CS';
-        navAvatar.textContent = initials(label);
-        navAvatar.title = profile?.full_name || profile?.username || currentUser.email;
-        navAvatar.href = profile?.is_business ? 'business-profile.html' : 'business-profile.html';
-      }
-    } else if (navAvatar) {
-      navAvatar.textContent = '?';
-      navAvatar.href = 'login.html';
-      navAvatar.title = 'Log in';
+postBtn.onclick = async () => {
+  if (!need()) return;
+  const opts = $('#poll').hidden ? [] : $$('#poll input').map(i => i.value.trim()).filter(Boolean);
+  if (!$('#poll').hidden && opts.length < 2) return alert('A poll needs at least 2 choices.');
+  postBtn.disabled = true;
+  try {
+    let media_url = null;
+    if (file) {
+      const path = `${me.id}/${Date.now()}.${file.name.split('.').pop()}`;
+      ok(await supabase.storage.from('media').upload(path, file));
+      media_url = supabase.storage.from('media').getPublicUrl(path).data.publicUrl;
     }
+    ok(await supabase.from('posts').insert({ user_id: me.id, body: text.value.trim(), media_url, poll_options: opts.length ? opts : null }));
+    text.value = ''; file = null; $('#media').value = ''; $('#file-name').textContent = '';
+    $('#poll').hidden = true; $$('#poll input').forEach(i => i.value = '');
+    show('explore'); $('#char-count').textContent = 1000;
+  } catch (e) { console.error(e); postBtn.disabled = false; }
+};
+
+document.addEventListener('submit', async e => {
+  const f = e.target.dataset.form; if (!f) return;
+  e.preventDefault();
+  const v = e.target.t.value.trim(); if (!v) return;
+  if (f === 'comment') {
+    if (!need()) return;
+    ok(await supabase.from('comments').insert({ post_id: e.target.dataset.id, user_id: me.id, body: v }));
+    await comments(e.target.dataset.id); load();
+  } else {
+    ok(await supabase.from('feedback').insert({ message: v }));
+    modal('Thank you', '<p>Your feedback was sent.</p>');
   }
+});
 
-  async function loadPosts() {
-    postsList.innerHTML = '';
-    const { data, error } = await supabase
-      .from('posts')
-      .select('id, body, created_at, user_id, profiles:user_id ( username, full_name, avatar_url, is_business )')
-      .order('created_at', { ascending: false })
-      .limit(50);
-
-    if (error) {
-      console.error(error);
-      // Fallback without join if FK not set
-      const { data: plain } = await supabase
-        .from('posts')
-        .select('id, body, created_at, user_id')
-        .order('created_at', { ascending: false })
-        .limit(50);
-      if (!plain || plain.length === 0) { showEmpty(); return; }
-      for (const p of plain) {
-        let name = 'Member', handle = 'member', avatar = null, isBiz = false;
-        const { data: prof } = await supabase.from('profiles').select('*').eq('id', p.user_id).maybeSingle();
-        if (prof) {
-          name = prof.full_name || prof.username || name;
-          handle = prof.username || handle;
-          avatar = prof.avatar_url;
-          isBiz = !!prof.is_business;
-        }
-        renderPost({ name, handle, body: p.body, time: formatTime(p.created_at), avatar_url: avatar, is_business: isBiz });
-      }
-      return;
-    }
-
-    if (!data || data.length === 0) { showEmpty(); return; }
-    data.forEach(p => {
-      const prof = p.profiles || {};
-      renderPost({
-        name: prof.full_name || prof.username || 'Member',
-        handle: prof.username || 'member',
-        body: p.body,
-        time: formatTime(p.created_at),
-        avatar_url: prof.avatar_url,
-        is_business: prof.is_business
-      });
-    });
+document.addEventListener('click', async e => {
+  const el = e.target.closest('a,button,.theme-toggle'); if (!el) return;
+  const label = el.textContent.trim(), act = el.dataset.act;
+  if (el.matches('.sub-tabs a')) { e.preventDefault(); return show(label.toLowerCase()); }
+  if (el.matches('.side-item')) {
+    if (label === 'Profile') return;
+    e.preventDefault();
+    return label === 'Notifications' ? notifications() : label === 'Settings' ? settings() : show(label.toLowerCase());
   }
+  if (el.matches('.theme-toggle')) return theme(true);
+  if (el.matches('.composer-icons button')) return tools[el.title]();
+  if (el.matches('#focus-composer, [title="New"]')) { if (need()) { text.focus(); text.scrollIntoView({ block: 'center' }); } return; }
+  if (el.title === 'Menu') return modal('Menu', '<p><a href="/index.html">Home</a></p><p><a href="/index.html#gallery">Gallery</a></p><p><a href="/index.html#directory">Directory</a></p><p><a href="/index.html#pricing">Pricing</a></p><p><a href="/hire.html">Jobs</a></p><button data-act="theme">Switch theme</button>');
+  if (el.matches('.btn-pro')) { e.preventDefault(); return modal('Go PRO', '<p>PRO payments are not open yet.</p>'); }
+  if (label === 'STORIES') { e.preventDefault(); return location.href = '/index.html#stories'; }
+  if (label === 'JOBS') { e.preventDefault(); return location.href = '/hire.html'; }
+  if (el.matches('.btn-contact')) { e.preventDefault(); return modal('Contact us', '<form data-form="feedback"><input name="t" required maxlength="2000" placeholder="Your message"><button>Send</button></form>'); }
+  if (!act) return;
+  if (act === 'open') { $('#modal').close(); return; }
+  e.preventDefault();
+  if (act === 'theme') return theme(true);
+  if (act === 'emoji') { $('#modal').close(); return insert(label); }
+  if (act === 'logout') { await supabase.auth.signOut(); return location.reload(); }
+  if (act === 'tag') return show('explore', el.dataset.tag);
+  const id = el.closest('.post').dataset.id, p = posts.find(x => x.id === id);
+  if (act === 'comments') return comments(id);
+  if (act === 'share') {
+    const url = `${location.origin}${location.pathname}#post-${id}`;
+    try { await (navigator.share ? navigator.share({ url }) : navigator.clipboard.writeText(url).then(() => alert('Link copied'))); }
+    catch (err) { if (err.name !== 'AbortError') modal('Share', `<input value="${esc(url)}" readonly>`); }
+    return;
+  }
+  if (!need()) return;
+  const key = { post_id: id, user_id: me.id };
+  if (act === 'like' || act === 'save') {
+    const t = act === 'like' ? 'likes' : 'bookmarks';
+    ok(p[t].some(r => r.user_id === me.id) ? await supabase.from(t).delete().match(key) : await supabase.from(t).insert(key));
+  }
+  if (act === 'vote') ok(await supabase.from('poll_votes').upsert({ ...key, option: +el.dataset.i }));
+  if (act === 'del') { if (!confirm('Delete this post?')) return; ok(await supabase.from('posts').delete().eq('id', id)); }
+  load();
+});
+window.onhashchange = load;
+supabase.channel('feed').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, () => load()).subscribe();
 
-  textarea.addEventListener('input', () => {
-    const left = MAX - textarea.value.length;
-    charCount.textContent = left > 100 ? '1k' : String(left);
-    postBtn.disabled = textarea.value.trim().length === 0;
-  });
-
-  document.getElementById('focus-composer').addEventListener('click', () => {
-    if (!currentUser) {
-      window.location.href = 'login.html';
-      return;
-    }
-    textarea.focus();
-    document.getElementById('composer').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  });
-
-  postBtn.addEventListener('click', async () => {
-    const text = textarea.value.trim();
-    if (!text) return;
-
-    if (!currentUser) {
-      alert('Please log in to post.');
-      window.location.href = 'login.html';
-      return;
-    }
-
-    postBtn.disabled = true;
-    postBtn.textContent = 'POSTING…';
-
-    try {
-      const { error } = await supabase.from('posts').insert({
-        user_id: currentUser.id,
-        body: text
-      });
-      if (error) throw error;
-
-      // Prepend new post at top
-      const temp = document.createElement('div');
-      postsList.insertBefore(temp, postsList.firstChild);
-      const name = currentProfile?.full_name || currentProfile?.username || 'You';
-      const handle = currentProfile?.username || 'you';
-      const article = document.createElement('article');
-      article.className = 'post';
-      const av = currentProfile?.avatar_url
-        ? `<img class="post-avatar" src="${escapeHtml(currentProfile.avatar_url)}" alt="">`
-        : `<div class="post-avatar" style="background:var(--green);display:flex;align-items:center;justify-content:center;font-weight:800;color:#111;font-size:0.85rem;">${escapeHtml(initials(name))}</div>`;
-      article.innerHTML = `
-        <div class="post-header">
-          ${av}
-          <div class="post-meta">
-            <div class="post-name-row">
-              <span class="post-name">${escapeHtml(name)}</span>
-              ${currentProfile?.is_business ? '<span class="badge badge-biz">BUSINESS</span>' : '<span class="badge badge-ok">HELPER</span>'}
-              <span class="post-handle">@${escapeHtml(handle)}</span>
-            </div>
-          </div>
-          <span class="post-time">Just now</span>
-        </div>
-        <div class="post-body"><p>${escapeHtml(text)}</p></div>
-        <div class="post-actions">
-          <button type="button">♡ 0</button>
-          <button type="button">💬 0</button>
-          <button type="button">↗ Share</button>
-          <button type="button">🔖</button>
-        </div>`;
-      postsList.replaceChild(article, temp);
-      hideEmpty();
-      textarea.value = '';
-      postBtn.disabled = true;
-      charCount.textContent = '1k';
-    } catch (err) {
-      console.error(err);
-      alert(err.message || 'Could not post. Make sure you ran supabase-schema.sql.');
-    } finally {
-      postBtn.textContent = 'POST';
-    }
-  });
-
-  // Realtime: new posts
-  supabase
-    .channel('posts-feed')
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, async (payload) => {
-      if (payload.new.user_id === currentUser?.id) return; // already shown optimistically
-      const { data: prof } = await supabase.from('profiles').select('*').eq('id', payload.new.user_id).maybeSingle();
-      const article = document.createElement('article');
-      // reuse render by prepending
-      const holder = document.createElement('div');
-      postsList.insertBefore(holder, postsList.firstChild);
-      renderPost({
-        name: prof?.full_name || prof?.username || 'Member',
-        handle: prof?.username || 'member',
-        body: payload.new.body,
-        time: 'Just now',
-        avatar_url: prof?.avatar_url,
-        is_business: prof?.is_business
-      });
-      // move last rendered to top
-      const last = postsList.lastElementChild;
-      if (last && holder.parentNode) {
-        postsList.insertBefore(last, holder);
-        holder.remove();
-      }
-    })
-    .subscribe();
-
-  (async () => {
-    await loadAuth();
-    await loadPosts();
-  })();
+(async () => {
+  theme();
+  me = (await supabase.auth.getSession()).data.session?.user || null;
+  const av = $('.nav-avatar');
+  if (me) av.textContent = (me.user_metadata.username || me.email).slice(0, 2).toUpperCase();
+  else { av.textContent = '?'; av.href = '/login.html'; }
+  load();
+})();
 </script>
 </body>
 </html>
